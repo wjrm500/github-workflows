@@ -21,8 +21,19 @@ jobs:
     steps:
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
         with:
+          envs: REGISTRY_USER,REGISTRY_TOKEN
           host: ${{ secrets.DROPLET_HOST }}
           username: ${{ secrets.DROPLET_USER }}
           key: ${{ secrets.DROPLET_SSH_KEY }}
-          script: /home/ServerConfig/scripts/blue-green-deploy.sh ${{ inputs.app_name }}
+          script: |
+            # For images in GitHub's registry: this run's own token, in a folder that goes when the
+            # deploy ends. The calling job needs permissions: packages: read. Logging in anyway is
+            # harmless for an app whose images are elsewhere.
+            export DOCKER_CONFIG=$(mktemp -d); trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            cp -a ~/.docker/. "$DOCKER_CONFIG"/ 2>/dev/null || true
+            printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null || echo "No login to GitHub's registry; carrying on without it"
+            /home/ServerConfig/scripts/blue-green-deploy.sh ${{ inputs.app_name }}
