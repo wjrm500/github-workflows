@@ -36,10 +36,11 @@ on:
         type: string
         default: ''
     secrets:
+      # Only for an image on Docker Hub
       DOCKERHUB_USERNAME:
-        required: true
+        required: false
       DOCKERHUB_TOKEN:
-        required: true
+        required: false
       DROPLET_HOST:
         required: true
       DROPLET_USER:
@@ -55,7 +56,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # An image named ghcr.io/... is private, and the run's own token can push it. The calling job
+      # has to allow that: permissions: contents: read, packages: write. Those are not set here,
+      # because a caller that does not give them would then fail to start.
+      - name: Log in to GitHub's registry
+        if: startsWith(inputs.docker_image_tag, 'ghcr.io/')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Log in to Docker Hub
+        if: ${{ !startsWith(inputs.docker_image_tag, 'ghcr.io/') }}
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -68,17 +81,32 @@ jobs:
           file: ${{ inputs.docker_context }}/${{ inputs.dockerfile_path }}
           push: true
           tags: ${{ inputs.docker_image_tag }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           build-args: |
             ${{ inputs.build_args }}
             ${{ secrets.secret_build_args }}
 
       - name: Deploy to server
         uses: appleboy/ssh-action@v1
+        env:
+          IMAGE: ${{ inputs.docker_image_tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
         with:
+          envs: IMAGE,REGISTRY_USER,REGISTRY_TOKEN
           host: ${{ secrets.DROPLET_HOST }}
           username: ${{ secrets.DROPLET_USER }}
           key: ${{ secrets.DROPLET_SSH_KEY }}
           script: |
+            # Without this a failed download is ignored: the old version keeps running and the run goes green
+            set -e
+            # A private image: log in with this run's token, in a folder of its own that goes when
+            # the deploy ends. The token stops working by itself when the run ends.
+            case "$IMAGE" in ghcr.io/*)
+              export DOCKER_CONFIG=$(mktemp -d); trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+              cp -a ~/.docker/. "$DOCKER_CONFIG"/ 2>/dev/null || true
+              printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null ;;
+            esac
             docker compose -p ${{ inputs.docker_compose_project_name }} -f ${{ inputs.docker_compose_file_path }} pull ${{ inputs.service_name }}
             docker compose -p ${{ inputs.docker_compose_project_name }} -f ${{ inputs.docker_compose_file_path }} up -d ${{ inputs.service_name }}
             docker image prune -f || true

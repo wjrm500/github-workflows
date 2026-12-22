@@ -6,7 +6,11 @@ This repository contains reusable GitHub Actions workflows that can be shared ac
 
 ### Docker Build and Deploy
 
-A reusable workflow for building Docker images, pushing them to Docker Hub, and deploying them to a server via SSH.
+A reusable workflow for building Docker images, pushing them to a registry, and deploying them to a server via SSH.
+
+**Private images:** name the image `ghcr.io/wjrm500/<app>:latest` and give the calling job `permissions:` of `contents: read` and
+`packages: write`. It is then kept in GitHub's registry, private to you, and needs no Docker Hub secrets: the server gets a login
+that lasts only for the run. Any other name goes to Docker Hub, where images are public unless you make them private.
 
 **Location**: `.github/workflows/docker-deploy.yml`
 
@@ -46,8 +50,8 @@ jobs:
 
 The calling repository must have these secrets configured:
 
-- `DOCKERHUB_USERNAME`: Your Docker Hub username
-- `DOCKERHUB_TOKEN`: Your Docker Hub access token
+- `DOCKERHUB_USERNAME`: Your Docker Hub username (only for an image on Docker Hub)
+- `DOCKERHUB_TOKEN`: Your Docker Hub access token (only for an image on Docker Hub)
 - `DROPLET_HOST`: Your deployment server's hostname or IP
 - `DROPLET_USER`: SSH username for the deployment server
 - `DROPLET_SSH_KEY`: SSH private key for authentication
